@@ -1,0 +1,12 @@
+*
+!/.gitignore
+!/pipeline.py
+!/studio.py
+!/index.html
+!/start.cmd
+!/setup.ps1
+!/README.md
+!/LICENSE
+!/requirements.txt
+!/test_studio.py
+!/local.example.cmd

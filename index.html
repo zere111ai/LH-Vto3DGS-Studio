@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LH Vto3DGS Studio</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1250px;padding:30px;background:#101315;color:#e9ece9;font:14px/1.6 system-ui,"Microsoft YaHei",sans-serif}
+header,.row,.job{display:flex;align-items:center;justify-content:space-between;gap:12px}header{padding:0 0 26px}
+b{font-weight:650}i{font-style:normal;color:#a3e5c9}h1{font-size:22px;letter-spacing:-.6px;margin:0}h2{font-size:17px;margin:0 0 18px}
+main{display:grid;grid-template-columns:390px minmax(0,1fr);gap:18px}section{border:1px solid #313738;background:#191e20;border-radius:16px;padding:23px}aside{display:grid;gap:18px;align-content:start;min-width:0}
+small,label,.muted{color:#9faeae;font-size:13px}label{display:block;margin-top:16px}input,select,button{border:1px solid #384243;border-radius:9px;background:#101517;color:inherit;padding:11px;font:inherit;min-width:0}
+input,select{width:100%;margin-top:6px;color:#edf6f4}input[type=checkbox]{width:auto;accent-color:#9de9cc}button{cursor:pointer;background:#252d30;white-space:nowrap;padding:9px 14px}
+button:hover{border-color:#a3e5c9}button:disabled{opacity:.43;cursor:default}#go{background:#a3e5c9;color:#12242a;font-weight:bold;flex:1}#actions{margin-top:25px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
+#log{white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;background:#0e1315;color:#a9bcb9;padding:15px;border-radius:9px;height:182px;font:12px/1.7 Consolas,monospace}
+.job{border-top:1px solid #343b3b;padding:14px 0;flex-wrap:wrap}.job div{flex:1;min-width:140px}.job small{display:block}.tag{font:12px monospace;color:#91ccb7;letter-spacing:1px}#message{color:#ffb79e;overflow-wrap:anywhere}
+progress{width:100%;height:8px;accent-color:#9de9cc;margin:16px 0}#state{font-size:22px}#path{margin:0}.note{line-height:1.7;color:#96a3a3;font-size:12px}footer{margin:20px 0}
+@media(max-width:840px){main{grid-template-columns:1fr}body{padding:15px}header{flex-wrap:wrap}}
+</style>
+<header><h1><i>◈ LH</i> Vto3DGS Studio</h1><small id="env">检测本地工具…</small></header>
+<main>
+<section><div class="tag">01 / INPUT</div><h2>新建训练</h2>
+<form id="form">
+<label for="path">环绕视频</label>
+<div class="row"><input id="path" placeholder="粘贴本地视频路径" required><button type="button" id="pick">选择文件</button></div>
+<label>训练预设<select id="preset"><option>快速预览 · 720p</option><option selected>标准 · 1080p</option><option>高清 · 2K</option><option>精细 · 4K</option><option>自定义</option></select></label>
+<div class="grid">
+<label>长边上限 / px<input id="resolution" type="number" min="480" max="4320" required></label>
+<label>视角数<input id="frames" type="number" min="12" max="480" required></label>
+<label>训练步数<input id="steps" type="number" min="100" max="100000" required></label>
+<label>高斯点上限<input id="limit" type="number" min="10000" max="3000000" required></label></div>
+<label>焦距系数（焦距像素 ÷ 长边）<input type="number" id="focal" min="0.3" max="8" step="any" value="2.5" required></label>
+<label><input type="checkbox" id="mask"> 使用 BiRefNet 分离人物</label>
+<p class="note" id="masknote"></p>
+<div class="row" id="actions"><button id="go">开始训练</button><button type="button" id="stop" disabled>停止</button></div>
+<div role="alert" id="message"></div>
+</form></section>
+<aside><section><div class="tag">02 / MONITOR</div>
+<div class="row"><b id="state">等待任务</b><small id="counter"></small></div>
+<progress id="bar" value="0" max="1"></progress>
+<div class="muted">运行日志 · 进度按最近一次导出更新</div>
+<pre id="log">选择一段环绕视频，设置参数后开始。</pre></section>
+<section><div class="tag">03 / LIBRARY</div><h2>本地项目</h2><div id="jobs"></div></section></aside>
+</main><footer class="note">本地处理 · 每次训练使用独立目录 · 查看模型会打开 Brush 窗口 · 运行期间请保留启动终端</footer>
+<script>
+const $=id=>document.getElementById(id), fields=['resolution','frames','steps','limit']
+const presets=[[1280,48,3000,150000],[1920,96,11600,300000],[2560,120,30000,500000],[3840,160,50000,500000]]
+function preset(){let p=presets[$('preset').selectedIndex]; if(p)fields.forEach((k,i)=>$(k).value=p[i])}
+$('preset').onchange=preset;preset()
+fields.forEach(k=>$(k).oninput=()=>{$('preset').selectedIndex=4})
+async function api(op,params={}){
+ const r=await fetch('/api',{method:'POST',headers:{'X-LH-Key':'__KEY__','Content-Type':'application/json'},body:JSON.stringify({op,...params})})
+ if(!r.ok)throw Error('连接中断，请刷新页面')
+ const data=await r.json();if(data.error)throw Error(data.error);return data
+}
+function show(e){$('message').textContent=e.message}
+let initial=true,last=''
+async function refresh(){
+ const d=await api('status')
+ $('env').textContent=['Brush '+(d.brush?'✓':'缺失'),'COLMAP '+(d.colmap?'✓':'缺失'),'BiRefNet '+(d.mask?'✓':'未配置')].join('　 /　')
+ if(initial){$('mask').checked=d.mask;$('mask').disabled=!d.mask;initial=false}
+ $('masknote').textContent=d.mask?'适合固定姿势的人物。相机求解使用原始画面。':'当前保留背景。人物抠图需要另外配置本地权重。'
+ $('state').textContent=d.state;$('go').disabled=d.running||!d.brush||!d.colmap;$('stop').disabled=!d.running
+ if(d.log&&$('log').textContent!==d.log){$('log').textContent=d.log;$('log').scrollTop=$('log').scrollHeight}
+ const j=d.jobs.find(x=>x.id===d.current)
+ $('bar').value=j&&j.total?j.step/j.total:0
+ $('counter').textContent=j?j.step+' / '+j.total+' 步':''
+ const key=JSON.stringify(d.jobs);if(last===key)return;last=key
+ $('jobs').textContent=d.jobs.length?'':'暂无项目'
+ for(const job of d.jobs){
+  const row=document.createElement('div');row.className='job'
+  const title=document.createElement('div');title.textContent=job.id
+  const sub=document.createElement('small');sub.textContent=(job.size?job.size+' px · ':'')+(job.file||'等待模型导出')+(job.total?' · '+job.step+'/'+job.total:'')
+  title.append(sub);row.append(title)
+  for(const [op,text] of [['folder','目录'],['view','查看模型']]){
+   const b=document.createElement('button');b.textContent=text;b.disabled=op==='view'&&!job.file
+   b.onclick=()=>api(op,{id:job.id}).catch(show);row.append(b)
+  }
+  $('jobs').append(row)
+ }
+}
+$('pick').onclick=async()=>{try{const d=await api('select');if(d.path)$('path').value=d.path}catch(e){show(e)}}
+$('form').onsubmit=async e=>{
+ e.preventDefault();$('message').textContent='';$('go').disabled=true
+ const p={focal:Number($("focal").value),video:$('path').value,mask:$('mask').checked};fields.forEach(k=>p[k]=Number($(k).value))
+ try{await api('start',p);$('log').textContent='正在启动…'}catch(e){show(e)}finally{refresh().catch(show)}
+}
+$('stop').onclick=()=>{if(confirm('停止当前训练？已导出的模型会保留。'))api('stop').catch(show)}
+refresh().catch(show);setInterval(()=>refresh().catch(show),2000)
+</script></html>
